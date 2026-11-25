@@ -1,0 +1,13 @@
+# Caddy: TLS terminates here, all traffic goes to uvicorn on localhost.
+# Replace music.example.com with your domain, then:
+#   sudo cp deploy/Caddyfile /etc/caddy/Caddyfile
+#   sudo systemctl reload caddy
+
+music.example.com {
+	encode zstd gzip
+
+	reverse_proxy 127.0.0.1:8000 {
+		# Do not buffer audio responses, so Range seeks start immediately.
+		flush_interval -1
+	}
+}
