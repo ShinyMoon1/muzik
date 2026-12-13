@@ -1,0 +1,9 @@
+name: Muzik Workflow
+on: [push]
+
+jobs:
+  run-muzik-command:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Display some Text
+        run: echo "Some Text"
