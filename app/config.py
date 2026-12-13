@@ -27,6 +27,18 @@ class Settings(BaseSettings):
     session_days: int = Field(default=30, ge=1, le=365)
     max_upload_mb: int = Field(default=100, ge=1, le=2048)
     login_rpm: int = Field(default=5, ge=1, le=100)
+    auth_rpm: int = Field(default=10, ge=1, le=100)
+
+    registration_enabled: bool = True
+    email_verification: bool = True
+    smtp_host: str = ""
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_starttls: bool = True
+    smtp_ssl: bool = False
+    smtp_timeout: int = Field(default=10, ge=1, le=60)
 
     log_level: str = "INFO"
     public_origin: str = ""
@@ -46,16 +58,45 @@ class Settings(BaseSettings):
         return value.strip().rstrip("/")
 
     @model_validator(mode="after")
-    def _prod_requires_origin(self) -> Settings:
-        if self.env == "prod" and not self.public_origin:
-            raise ValueError(
-                "MUZIK_PUBLIC_ORIGIN is required in prod (e.g. https://music.example.com)"
-            )
+    def _prod_requires_secure_config(self) -> Settings:
+        if self.env == "prod":
+            if not self.public_origin:
+                raise ValueError(
+                    "MUZIK_PUBLIC_ORIGIN is required in prod (e.g. https://music.example.com)"
+                )
+            if not self.secure_cookies:
+                raise ValueError(
+                    "MUZIK_SECURE_COOKIES=true is required in prod; the session cookie "
+                    "must never travel over plain HTTP"
+                )
+            if (
+                self.registration_enabled
+                and self.email_verification
+                and (not self.smtp_host.strip() or not self.smtp_from.strip())
+            ):
+                raise ValueError(
+                    "SMTP is required in prod when registration and email verification "
+                    "are enabled (set MUZIK_SMTP_HOST and MUZIK_SMTP_FROM, or disable "
+                    "MUZIK_EMAIL_VERIFICATION / MUZIK_REGISTRATION_ENABLED)"
+                )
         return self
 
     @property
     def is_prod(self) -> bool:
         return self.env == "prod"
+
+    @property
+    def smtp_configured(self) -> bool:
+        return bool(self.smtp_host.strip() and self.smtp_from.strip())
+
+    @property
+    def verification_required(self) -> bool:
+        """In dev without SMTP, auto-verify so a local Docker stand is usable."""
+        return self.email_verification and (self.is_prod or self.smtp_configured)
+
+    @property
+    def email_base_url(self) -> str:
+        return self.public_origin or "http://localhost:5173"
 
     @property
     def upload_limit_bytes(self) -> int:

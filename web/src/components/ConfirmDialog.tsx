@@ -57,7 +57,7 @@ export function ConfirmDialog({
           {message}
         </p>
         <div className="modal-actions">
-          <button type="button" className="button ghost" onClick={onCancel} ref={cancelRef}>
+          <button type="button" className="button ghost" onClick={onCancel} ref={cancelRef} disabled={busy}>
             {cancelLabel}
           </button>
           <button

@@ -75,3 +75,15 @@ def test_spa_and_api_404(client: TestClient) -> None:
     missing = client.get("/api/nope")
     assert missing.status_code == 404
     assert missing.json()["error"]["code"] == "not_found"
+
+    dotfile = client.get("/.env")
+    assert dotfile.status_code == 404
+    assert dotfile.json()["error"]["code"] == "not_found"
+
+    # Only known web asset types are served from the static dir; a stray file
+    # with another suffix must not leak through the SPA fallback.
+    allowed = client.get("/robots.txt")
+    assert allowed.status_code == 200
+    blocked = client.get("/notes.md")
+    assert blocked.status_code == 404
+    assert blocked.json()["error"]["code"] == "not_found"

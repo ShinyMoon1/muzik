@@ -11,6 +11,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
+import { useState } from "react";
 
 import { useFavorites } from "../favorites/FavoritesProvider";
 import { formatTime } from "../../utils/format";
@@ -43,6 +44,13 @@ export function PlayerBar() {
 
   const durationMs = duration > 0 ? duration : (track?.duration_ms ?? 0);
   const clampPosition = Math.min(currentTime, durationMs || 0);
+  const [scrubTime, setScrubTime] = useState<number | null>(null);
+  const position = scrubTime ?? clampPosition;
+  const commitSeek = () => {
+    if (scrubTime === null) return;
+    seek(scrubTime);
+    setScrubTime(null);
+  };
   const repeatTitle =
     repeat === "off" ? "Повтор выключен" : repeat === "all" ? "Повтор очереди" : "Повтор трека";
 
@@ -135,17 +143,22 @@ export function PlayerBar() {
         </div>
 
         <div className="player-progress">
-          <span className="tabular time">{formatTime(clampPosition)}</span>
+          <span className="tabular time">{formatTime(position)}</span>
           <input
             type="range"
             className="range"
             min={0}
             max={Math.max(durationMs, 1)}
             step={500}
-            value={clampPosition}
-            onChange={(event) => seek(Number(event.target.value))}
+            value={position}
+            onChange={(event) => setScrubTime(Number(event.target.value))}
+            onPointerUp={commitSeek}
+            onPointerCancel={() => setScrubTime(null)}
+            onKeyUp={commitSeek}
+            onBlur={commitSeek}
             disabled={!track || durationMs <= 0}
             aria-label="Позиция трека"
+            aria-valuetext={`${formatTime(position)} из ${formatTime(durationMs)}`}
           />
           <span className="tabular time">{formatTime(durationMs)}</span>
         </div>

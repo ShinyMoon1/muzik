@@ -13,6 +13,9 @@ export function useFocusTrap(active: boolean, containerRef: RefObject<HTMLElemen
     const container = containerRef.current;
     if (!container) return;
 
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Tab") return;
       const focusable = Array.from(
@@ -39,6 +42,11 @@ export function useFocusTrap(active: boolean, containerRef: RefObject<HTMLElemen
     };
 
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      if (previouslyFocused && document.contains(previouslyFocused)) {
+        previouslyFocused.focus();
+      }
+    };
   }, [active, containerRef]);
 }

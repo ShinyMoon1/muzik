@@ -1,22 +1,35 @@
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { Clock3 } from "lucide-react";
 
 import { api } from "../../api/client";
 import type { Track } from "../../api/types";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { useAuth } from "../auth/AuthProvider";
 import { useFavorites } from "../favorites/FavoritesProvider";
 import { usePlayerStore } from "../player/playerStore";
 import { useToast } from "../toast/ToastProvider";
 import { emitLibraryChanged } from "./libraryEvents";
+import { AddToPlaylistDialog } from "../playlists/AddToPlaylistDialog";
 import { TrackRow } from "./TrackRow";
 
 type TrackListProps = {
   tracks: Track[];
   loading?: boolean;
   empty?: ReactNode;
+  onRemoveTrack?: (track: Track) => void;
+  removeLabel?: string;
+  onMoveTrack?: (fromIndex: number, toIndex: number) => void;
 };
 
-export function TrackList({ tracks, loading = false, empty = null }: TrackListProps) {
+export function TrackList({
+  tracks,
+  loading = false,
+  empty = null,
+  onRemoveTrack,
+  removeLabel,
+  onMoveTrack,
+}: TrackListProps) {
+  const { user } = useAuth();
   const { isFavorite, isPending, toggleFavorite } = useFavorites();
   const { toast } = useToast();
   const currentTrackId = usePlayerStore(
@@ -24,7 +37,17 @@ export function TrackList({ tracks, loading = false, empty = null }: TrackListPr
   );
   const isPlaying = usePlayerStore((state) => state.isPlaying);
   const [pendingDelete, setPendingDelete] = useState<Track | null>(null);
+  const [pickerTrack, setPickerTrack] = useState<Track | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const canManage = user?.role === "admin";
+  // Each row shows heart / add-to-playlist / add-to-queue plus optional
+  // remove + reorder + admin delete. Reserve the widest row so all rows keep
+  // the same column alignment instead of letting actions overlap duration.
+  const actionCount =
+    3 + (canManage ? 1 : 0) + (onRemoveTrack ? 1 : 0) + (onMoveTrack ? 2 : 0);
+  const listStyle = {
+    "--actions-width": `${actionCount * 35}px`,
+  } as CSSProperties;
 
   if (loading) {
     return (
@@ -74,7 +97,7 @@ export function TrackList({ tracks, loading = false, empty = null }: TrackListPr
 
   return (
     <>
-      <div className="track-list">
+      <div className="track-list" style={listStyle}>
         <div className="track-list-head" aria-hidden="true">
           <span className="head-main">
             <span className="head-index">#</span>
@@ -96,13 +119,27 @@ export function TrackList({ tracks, loading = false, empty = null }: TrackListPr
             isPlaying={isPlaying}
             isFavorite={isFavorite(track.id)}
             favoritePending={isPending(track.id)}
+            canManage={canManage}
             onPlay={() => play(track, index)}
             onToggleFavorite={() => void toggleFavorite(track.id)}
             onAddToQueue={() => {
               usePlayerStore.getState().addToQueue(track);
               toast(`«${track.title}» добавлен в очередь`, "info");
             }}
+            onAddToPlaylist={() => setPickerTrack(track)}
             onDelete={() => setPendingDelete(track)}
+            onRemove={onRemoveTrack ? () => onRemoveTrack(track) : undefined}
+            removeLabel={removeLabel}
+            onMoveUp={
+              onMoveTrack && index > 0
+                ? () => onMoveTrack(index, index - 1)
+                : undefined
+            }
+            onMoveDown={
+              onMoveTrack && index < tracks.length - 1
+                ? () => onMoveTrack(index, index + 1)
+                : undefined
+            }
           />
         ))}
       </div>
@@ -119,6 +156,8 @@ export function TrackList({ tracks, loading = false, empty = null }: TrackListPr
         onConfirm={() => void confirmDelete()}
         onCancel={() => !deleting && setPendingDelete(null)}
       />
+
+      <AddToPlaylistDialog track={pickerTrack} onClose={() => setPickerTrack(null)} />
     </>
   );
 }

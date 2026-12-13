@@ -9,6 +9,8 @@ function track(id: string, title = id): Track {
     title,
     artist: "Artist",
     album: "Album",
+    genre: "",
+    release_year: null,
     duration_ms: 60_000,
     cover_url: null,
     stream_url: `/api/tracks/${id}/stream`,

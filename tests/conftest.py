@@ -124,6 +124,8 @@ def settings(database_url: str, tmp_path: Path) -> Settings:
     static = tmp_path / "static"
     static.mkdir()
     (static / "index.html").write_text("<!doctype html><html><body>muzik test</body></html>")
+    (static / "robots.txt").write_text("User-agent: *\nDisallow:\n")
+    (static / "notes.md").write_text("# internal notes")
     return Settings(
         _env_file=None,
         env="dev",

@@ -1,6 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { ListMusic, Play, Trash2, X } from "lucide-react";
 
+import { useFocusTrap } from "../../components/useFocusTrap";
 import { formatTime } from "../../utils/format";
 import { Cover } from "../library/Cover";
 import { usePlayerStore } from "./playerStore";
@@ -14,9 +15,13 @@ export function QueuePanel() {
   const clearQueue = usePlayerStore((state) => state.clearQueue);
   const playAtIndex = usePlayerStore((state) => state.playAtIndex);
   const removeFromQueue = usePlayerStore((state) => state.removeFromQueue);
+  const panelRef = useRef<HTMLElement | null>(null);
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+  useFocusTrap(open, panelRef);
 
   useEffect(() => {
     if (!open) return;
+    closeRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") toggleQueue();
     };
@@ -34,7 +39,13 @@ export function QueuePanel() {
         aria-label="Закрыть очередь"
         onClick={toggleQueue}
       />
-      <aside className="queue-panel" role="dialog" aria-label="Очередь воспроизведения">
+      <aside
+        className="queue-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Очередь воспроизведения"
+        ref={panelRef}
+      >
         <header className="queue-head">
           <div>
             <p className="eyebrow">Сейчас играет</p>
@@ -51,6 +62,7 @@ export function QueuePanel() {
               className="icon-button"
               onClick={toggleQueue}
               aria-label="Закрыть"
+              ref={closeRef}
             >
               <X size={18} />
             </button>

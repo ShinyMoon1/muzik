@@ -2,9 +2,18 @@
 # Replace music.example.com with your domain, then:
 #   sudo cp deploy/Caddyfile /etc/caddy/Caddyfile
 #   sudo systemctl reload caddy
+#
+# Requires Caddy 2.10+ for the `request_body` directive.
 
 music.example.com {
 	encode zstd gzip
+
+	# Login JSON is parsed before the rate limiter runs, so cap auth bodies at
+	# the edge. The app enforces the same 64 KB limit for chunked requests.
+	@auth path /api/auth/*
+	request_body @auth {
+		max_size 64KB
+	}
 
 	reverse_proxy 127.0.0.1:8000 {
 		# Do not buffer audio responses, so Range seeks start immediately.

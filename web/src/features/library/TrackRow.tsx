@@ -1,4 +1,14 @@
-import { Heart, ListPlus, Pause, Play, Trash2 } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  FolderPlus,
+  Heart,
+  ListPlus,
+  Pause,
+  Play,
+  Trash2,
+  X,
+} from "lucide-react";
 
 import type { Track } from "../../api/types";
 import { formatTime } from "../../utils/format";
@@ -11,10 +21,16 @@ type TrackRowProps = {
   isPlaying: boolean;
   isFavorite: boolean;
   favoritePending: boolean;
+  canManage: boolean;
   onPlay: () => void;
   onToggleFavorite: () => void;
   onAddToQueue: () => void;
+  onAddToPlaylist: () => void;
   onDelete: () => void;
+  onRemove?: () => void;
+  removeLabel?: string;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
 };
 
 export function TrackRow({
@@ -24,10 +40,16 @@ export function TrackRow({
   isPlaying,
   isFavorite,
   favoritePending,
+  canManage,
   onPlay,
   onToggleFavorite,
   onAddToQueue,
+  onAddToPlaylist,
   onDelete,
+  onRemove,
+  removeLabel = "Убрать из плейлиста",
+  onMoveUp,
+  onMoveDown,
 }: TrackRowProps) {
   return (
     <div
@@ -55,10 +77,11 @@ export function TrackRow({
           </span>
           <span className="track-artist" title={track.artist || "Без исполнителя"}>
             {track.artist || "Без исполнителя"}
+            {track.genre && <span className="track-genre"> · {track.genre}</span>}
           </span>
         </span>
         <span className="track-album" title={track.album}>
-          {track.album}
+          {track.album || (track.release_year ? String(track.release_year) : "")}
         </span>
       </button>
 
@@ -77,20 +100,66 @@ export function TrackRow({
         </button>
         <button
           type="button"
-          className="icon-button"
-          onClick={onAddToQueue}
-          aria-label={`Добавить в очередь: ${track.title}`}
+          className="icon-button action-secondary"
+          onClick={onAddToPlaylist}
+          aria-label={`Добавить в плейлист: ${track.title}`}
+          title="В плейлист"
         >
-          <ListPlus size={16} />
+          <FolderPlus size={16} />
         </button>
         <button
           type="button"
-          className="icon-button danger-hover"
-          onClick={onDelete}
-          aria-label={`Удалить трек: ${track.title}`}
+          className="icon-button action-secondary"
+          onClick={onAddToQueue}
+          aria-label={`Добавить в очередь: ${track.title}`}
+          title="В очередь"
         >
-          <Trash2 size={16} />
+          <ListPlus size={16} />
         </button>
+        {onMoveUp && (
+          <button
+            type="button"
+            className="icon-button action-secondary action-reorder"
+            onClick={onMoveUp}
+            aria-label={`Выше: ${track.title}`}
+            title="Выше"
+          >
+            <ArrowUp size={16} />
+          </button>
+        )}
+        {onMoveDown && (
+          <button
+            type="button"
+            className="icon-button action-secondary action-reorder"
+            onClick={onMoveDown}
+            aria-label={`Ниже: ${track.title}`}
+            title="Ниже"
+          >
+            <ArrowDown size={16} />
+          </button>
+        )}
+        {onRemove && (
+          <button
+            type="button"
+            className="icon-button action-secondary"
+            onClick={onRemove}
+            aria-label={`${removeLabel}: ${track.title}`}
+            title={removeLabel}
+          >
+            <X size={16} />
+          </button>
+        )}
+        {canManage && (
+          <button
+            type="button"
+            className="icon-button danger-hover action-manage"
+            onClick={onDelete}
+            aria-label={`Удалить трек: ${track.title}`}
+            title="Удалить"
+          >
+            <Trash2 size={16} />
+          </button>
+        )}
       </div>
     </div>
   );

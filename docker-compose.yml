@@ -1,0 +1,78 @@
+services:
+  nginx:
+    image: nginx:alpine
+    container_name: nginx-muzik
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - muzik-network
+    depends_on:
+      - backend
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prom-muzik
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    networks:
+      - muzik-network
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana-muzik
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+    networks:
+      - muzik-network
+  database:
+    image: postgres:16-alpine
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    container_name: ${DB_CONTAINER_NAME}
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "${DB_PORTS}:5432"
+    networks:
+      - muzik-network
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ${BACKEND_CONTAINER_NAME}
+    env_file:
+      - .env
+    environment:
+      MUZIK_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@database:5432/${POSTGRES_DB}
+      MUZIK_DATA_DIR: /data
+      MUZIK_STATIC_DIR: /app/app/static
+      MUZIK_PUBLIC_ORIGIN: ${MUZIK_PUBLIC_ORIGIN}
+      MUZIK_ALLOWED_HOSTS: ${MUZIK_ALLOWED_HOSTS}
+    volumes:
+      - muzik-data:/data
+    networks:
+      - muzik-network
+    depends_on:
+      - database
+
+volumes:
+  pg-data:
+  muzik-data:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  muzik-network:
+    driver: bridge
+

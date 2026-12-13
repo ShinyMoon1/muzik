@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from psycopg.errors import ForeignKeyViolation
+
 from app.db import Database
 from app.errors import ApiError
 from app.schemas import FavoriteIdsOut, TrackListOut
@@ -15,8 +17,9 @@ def list_favorites(db: Database, user_id: str, limit: int = 100, offset: int = 0
         rows = conn.execute(
             """
             select
-                t.id::text as id, t.title, t.artist, t.album, t.duration_ms,
-                t.cover_name, t.cover_mime, t.file_name, t.file_size, t.sha256,
+                t.id::text as id, t.title, t.artist, t.album, t.genre,
+                t.release_year, t.duration_ms, t.cover_name, t.cover_mime,
+                t.file_name, t.file_size, t.sha256, t.uploaded_by::text as uploaded_by,
                 t.created_at
             from favorites f
             join tracks t on t.id = f.track_id
@@ -49,14 +52,17 @@ def add_favorite(db: Database, user_id: str, track_id: str) -> None:
         exists = conn.execute("select 1 from tracks where id = %s::uuid", (normalized,)).fetchone()
         if not exists:
             raise ApiError(404, "track_not_found", "Трек не найден")
-        conn.execute(
-            """
-            insert into favorites (user_id, track_id)
-            values (%s::uuid, %s::uuid)
-            on conflict do nothing
-            """,
-            (user_id, normalized),
-        )
+        try:
+            conn.execute(
+                """
+                insert into favorites (user_id, track_id)
+                values (%s::uuid, %s::uuid)
+                on conflict do nothing
+                """,
+                (user_id, normalized),
+            )
+        except ForeignKeyViolation as exc:
+            raise ApiError(404, "track_not_found", "Трек не найден") from exc
         conn.commit()
 
 

@@ -4,12 +4,17 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 
 import { api } from "../../api/client";
-import { emitLibraryChanged, onLibraryChanged } from "../library/libraryEvents";
+import { useAuth } from "../auth/AuthProvider";
+import {
+  emitFavoritesChanged,
+  onLibraryChanged,
+} from "../library/libraryEvents";
 import { useToast } from "../toast/ToastProvider";
 
 type FavoritesContextValue = {
@@ -22,23 +27,32 @@ type FavoritesContextValue = {
 const FavoritesContext = createContext<FavoritesContextValue | null>(null);
 
 export function FavoritesProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
   const { toast } = useToast();
   const [ids, setIds] = useState<Set<string>>(() => new Set());
   const [pending, setPending] = useState<Set<string>>(() => new Set());
+  const refreshSeq = useRef(0);
 
   const refresh = useCallback(() => {
+    const requestId = ++refreshSeq.current;
     api
       .favoriteIds()
-      .then((payload) => setIds(new Set(payload.ids)))
+      .then((payload) => {
+        if (requestId === refreshSeq.current) setIds(new Set(payload.ids));
+      })
       .catch(() => {
         // A toast here would be noisy on every reconnect; the page shows its own error state.
       });
   }, []);
 
   useEffect(() => {
+    if (!user) {
+      setIds(new Set());
+      return;
+    }
     refresh();
     return onLibraryChanged(refresh);
-  }, [refresh]);
+  }, [refresh, user?.id]);
 
   const markPending = useCallback((trackId: string, active: boolean) => {
     setPending((current) => {
@@ -52,6 +66,8 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
   const toggleFavorite = useCallback(
     async (trackId: string) => {
       const wasFavorite = ids.has(trackId);
+      // A refresh started before this toggle holds a pre-toggle snapshot.
+      refreshSeq.current += 1;
       setIds((current) => {
         const next = new Set(current);
         if (wasFavorite) next.delete(trackId);
@@ -62,7 +78,7 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
       try {
         if (wasFavorite) await api.removeFavorite(trackId);
         else await api.addFavorite(trackId);
-        emitLibraryChanged();
+        emitFavoritesChanged();
       } catch (error) {
         setIds((current) => {
           const next = new Set(current);

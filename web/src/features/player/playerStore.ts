@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist, type PersistStorage } from "zustand/middleware";
 
 import type { Track } from "../../api/types";
 import { clamp, nextIndex, prevIndex, type RepeatMode } from "./playerLogic";
@@ -53,8 +53,146 @@ const initialState = {
   seekNonce: 0,
 };
 
+const PERSIST_KEY = "muzik-player";
+const PERSIST_VERSION = 1;
+const PERSIST_WRITE_DELAY_MS = 700;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function sanitizeTrack(value: unknown): Track | null {
+  if (!isRecord(value)) return null;
+  if (
+    typeof value.id !== "string" ||
+    typeof value.title !== "string" ||
+    typeof value.stream_url !== "string"
+  ) {
+    return null;
+  }
+  return {
+    id: value.id,
+    title: value.title,
+    artist: typeof value.artist === "string" ? value.artist : "",
+    album: typeof value.album === "string" ? value.album : "",
+    genre: typeof value.genre === "string" ? value.genre : "",
+    release_year:
+      typeof value.release_year === "number" && Number.isFinite(value.release_year)
+        ? value.release_year
+        : null,
+    duration_ms:
+      typeof value.duration_ms === "number" && Number.isFinite(value.duration_ms)
+        ? value.duration_ms
+        : 0,
+    cover_url: typeof value.cover_url === "string" ? value.cover_url : null,
+    stream_url: value.stream_url,
+    created_at: typeof value.created_at === "string" ? value.created_at : "",
+  };
+}
+
+/**
+ * Cheap identity for the persisted slice.
+ *
+ * `timeupdate` writes currentTime ~4 times per second; comparing this signature
+ * before serializing avoids a full JSON pass over the queue on every tick.
+ */
+function persistedSignature(state: unknown): string {
+  if (!isRecord(state)) return "";
+  const queue = Array.isArray(state.queue) ? state.queue : [];
+  const ids = queue.map((item) =>
+    isRecord(item) && typeof item.id === "string" ? item.id : "?",
+  );
+  return JSON.stringify([
+    ids,
+    state.currentIndex,
+    state.volume,
+    state.muted,
+    state.repeat,
+    state.shuffle,
+  ]);
+}
+
+let pendingWrite: { name: string; value: unknown } | null = null;
+let writeTimer: number | null = null;
+let scheduledSignature = "";
+let writtenSignature = "";
+
+function flushPersistedState(): void {
+  if (typeof window === "undefined") return;
+  if (writeTimer !== null) {
+    window.clearTimeout(writeTimer);
+    writeTimer = null;
+  }
+  if (!pendingWrite) return;
+  const { name, value } = pendingWrite;
+  pendingWrite = null;
+  const signature = persistedSignature(
+    isRecord(value) ? value.state : undefined,
+  );
+  if (signature === writtenSignature) return;
+  writtenSignature = signature;
+  try {
+    window.localStorage.setItem(name, JSON.stringify(value));
+  } catch {
+    // Quota or private mode: playback still works without persistence.
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", flushPersistedState);
+}
+
+const playerStorage: PersistStorage<unknown, unknown> = {
+  getItem: (name) => {
+    if (pendingWrite?.name === name) {
+      const value = pendingWrite.value;
+      if (isRecord(value) && "state" in value) {
+        return {
+          state: value.state,
+          version: typeof value.version === "number" ? value.version : PERSIST_VERSION,
+        };
+      }
+    }
+    try {
+      const raw = window.localStorage.getItem(name);
+      if (!raw) return null;
+      const parsed: unknown = JSON.parse(raw);
+      if (!isRecord(parsed) || !("state" in parsed)) return null;
+      return {
+        state: parsed.state,
+        version: typeof parsed.version === "number" ? parsed.version : 0,
+      };
+    } catch {
+      return null;
+    }
+  },
+  setItem: (name, value) => {
+    const signature = persistedSignature(value.state);
+    if (signature === scheduledSignature) return;
+    scheduledSignature = signature;
+    pendingWrite = { name, value };
+    if (typeof window === "undefined") {
+      flushPersistedState();
+      return;
+    }
+    if (writeTimer === null) {
+      writeTimer = window.setTimeout(flushPersistedState, PERSIST_WRITE_DELAY_MS);
+    }
+  },
+  removeItem: (name) => {
+    pendingWrite = null;
+    scheduledSignature = "";
+    writtenSignature = "";
+    try {
+      window.localStorage.removeItem(name);
+    } catch {
+      // Ignore unavailable storage.
+    }
+  },
+};
+
 export const usePlayerStore = create<PlayerState>()(
-  persist(
+  persist<PlayerState, [], [], unknown>(
     (set, get) => ({
       ...initialState,
 
@@ -216,8 +354,9 @@ export const usePlayerStore = create<PlayerState>()(
         }),
     }),
     {
-      name: "muzik-player",
-      storage: createJSONStorage(() => localStorage),
+      name: PERSIST_KEY,
+      version: PERSIST_VERSION,
+      storage: playerStorage,
       partialize: (state) => ({
         queue: state.queue,
         currentIndex: state.currentIndex,
@@ -226,16 +365,33 @@ export const usePlayerStore = create<PlayerState>()(
         repeat: state.repeat,
         shuffle: state.shuffle,
       }),
+      migrate: (persisted) => persisted,
       merge: (persisted, current) => {
-        const saved = (persisted ?? {}) as Partial<PlayerState>;
-        const queue = Array.isArray(saved.queue) ? saved.queue : [];
-        const index = saved.currentIndex ?? -1;
+        const saved = isRecord(persisted) ? persisted : {};
+        const queue = Array.isArray(saved.queue)
+          ? saved.queue
+              .map(sanitizeTrack)
+              .filter((item): item is Track => item !== null)
+          : [];
+        const index =
+          typeof saved.currentIndex === "number" && Number.isFinite(saved.currentIndex)
+            ? Math.trunc(saved.currentIndex)
+            : -1;
+        const volume =
+          typeof saved.volume === "number" && Number.isFinite(saved.volume)
+            ? clamp(saved.volume, 0, 1)
+            : current.volume;
+        const repeat: RepeatMode =
+          saved.repeat === "all" || saved.repeat === "one" ? saved.repeat : "off";
         return {
           ...current,
-          ...saved,
           queue,
           currentIndex:
             queue.length === 0 ? -1 : Math.min(Math.max(index, 0), queue.length - 1),
+          volume,
+          muted: saved.muted === true,
+          repeat,
+          shuffle: saved.shuffle === true,
           isPlaying: false,
           currentTime: 0,
           duration: 0,

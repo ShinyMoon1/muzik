@@ -2,8 +2,39 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
+from app.auth import LoginLimiter
 from app.main import create_app
 from tests.conftest import ADMIN_PASSWORD, ADMIN_USERNAME
+
+
+def test_login_limiter_keys_are_independent() -> None:
+    limiter = LoginLimiter(2)
+    assert limiter.allow("ip:a", "user:admin")
+    assert limiter.allow("ip:a", "user:admin")
+    assert not limiter.allow("ip:a", "user:admin")
+    assert limiter.allow("ip:b", "user:admin") is False
+    assert limiter.allow("ip:b", "user:other")
+    limiter.reset("ip:a", "user:admin")
+    assert limiter.allow("ip:a", "user:admin")
+
+
+def test_auth_body_limit_and_validation_does_not_echo_password(client: TestClient) -> None:
+    too_large = client.post(
+        "/api/auth/login",
+        content=b"{" + b"x" * (65 * 1024),
+        headers={"Content-Type": "application/json"},
+    )
+    assert too_large.status_code == 413
+    assert too_large.json()["error"]["code"] == "payload_too_large"
+
+    marker = "s3cret-" + "x" * 300
+    invalid = client.post(
+        "/api/auth/login",
+        json={"username": ADMIN_USERNAME, "password": marker},
+    )
+    assert invalid.status_code == 422
+    assert marker not in invalid.text
+    assert invalid.json()["error"]["code"] == "validation_error"
 
 
 def test_prod_security_headers_and_origin(app, settings) -> None:
@@ -31,6 +62,13 @@ def test_prod_security_headers_and_origin(app, settings) -> None:
         )
         assert blocked.status_code == 403
         assert blocked.json()["error"]["code"] == "bad_origin"
+
+        no_origin = client.post(
+            "/api/auth/login",
+            json={"username": ADMIN_USERNAME, "password": ADMIN_PASSWORD},
+        )
+        assert no_origin.status_code == 403
+        assert no_origin.json()["error"]["code"] == "bad_origin"
 
         allowed = client.post(
             "/api/auth/login",

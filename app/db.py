@@ -50,8 +50,10 @@ class Database:
     def migrate(self) -> None:
         """Apply numbered SQL migrations once, guarded by a Postgres advisory lock."""
         with self.pool.connection() as conn:
-            conn.execute("select pg_advisory_lock(%s)", (MIGRATION_LOCK_ID,))
+            acquired = False
             try:
+                conn.execute("select pg_advisory_lock(%s)", (MIGRATION_LOCK_ID,))
+                acquired = True
                 with conn.transaction():
                     conn.execute(
                         """
@@ -76,4 +78,8 @@ class Database:
                             (path.name,),
                         )
             finally:
-                conn.execute("select pg_advisory_unlock(%s)", (MIGRATION_LOCK_ID,))
+                if acquired:
+                    try:
+                        conn.execute("select pg_advisory_unlock(%s)", (MIGRATION_LOCK_ID,))
+                    except Exception:
+                        logger.warning("could not release migration advisory lock", exc_info=True)
